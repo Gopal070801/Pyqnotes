@@ -1,0 +1,70 @@
+name: Build APK
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # Finds the Gradle project. Works if you uploaded the folder contents,
+      # a folder inside a folder, or just the single .zip file.
+      - name: Locate project
+        run: |
+          find_proj() { find . -maxdepth 4 -name settings.gradle.kts -not -path "./_unzipped/*" -not -path "./.git/*" | head -1; }
+          F=$(find_proj)
+          if [ -z "$F" ]; then
+            Z=$(find . -maxdepth 3 -iname "*.zip" -not -path "./.git/*" | head -1)
+            if [ -z "$Z" ]; then echo "No Gradle project and no zip found in the repo"; exit 1; fi
+            mkdir -p _unzipped
+            unzip -q -o "$Z" -d _unzipped
+            F=$(find _unzipped -maxdepth 4 -name settings.gradle.kts | head -1)
+          fi
+          if [ -z "$F" ]; then echo "settings.gradle.kts not found"; exit 1; fi
+          D=$(dirname "$F")
+          echo "Project dir: $D"
+          echo "PROJ=$D" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.7
+
+      - name: Build release APK
+        working-directory: ${{ env.PROJ }}
+        run: gradle assembleRelease --no-daemon --stacktrace 2>&1 | tee build.log
+
+      - name: Rename APK
+        run: |
+          mkdir -p out
+          cp "$PROJ"/app/build/outputs/apk/release/*.apk out/NotesReader.apk
+          ls -la out
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NotesReader-apk
+          path: out/NotesReader.apk
+
+      - name: Publish to Releases (direct download link)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: Notes Reader build ${{ github.run_number }}
+          files: out/NotesReader.apk
+
+      - name: Save build log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: ${{ env.PROJ }}/build.log
