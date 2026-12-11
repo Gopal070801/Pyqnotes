@@ -42,7 +42,17 @@ jobs:
 
       - name: Build release APK
         working-directory: ${{ env.PROJ }}
-        run: gradle assembleRelease --no-daemon --stacktrace 2>&1 | tee build.log
+        shell: bash
+        run: |
+          set +e
+          gradle assembleRelease --no-daemon --stacktrace > build.log 2>&1
+          CODE=$?
+          echo "gradle exit code: $CODE"
+          echo "================ ERRORS (copy from here) ================"
+          grep -E "^e: |error:|What went wrong|FAILED|Execution failed" -A4 build.log | head -100
+          echo "================ LAST 40 LINES ================"
+          tail -n 40 build.log
+          exit $CODE
 
       - name: Rename APK
         run: |
